@@ -212,7 +212,7 @@ window.addEventListener('mousedown', e => {
     let L = lobbyLayout(), hit = (r) => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
     if (hit(L.dimBtn)) { gameState = 'dimselect'; return; }
     if (hit(L.play)) { let sd = dimUnlocked(startDim) ? startDim : 1; if (isTouch) { try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {}); } catch (e) {} }
-    startLoading(1400, () => { gameState = 'playing'; resetGame(); if (sd > 1) enterDimension(sd); }, `DIMENSION ${sd} · ${DIMS[sd - 1].n}`, 'Préparation du champ de bataille'); return; }
+    startLoading(1400, () => { gameState = 'playing'; resetGame(); if (sd > 1) enterDimension(sd); }, `DIMENSION ${sd} · ${DIMS[sd - 1].n}`, 'Préparation du champ de bataille', sd); return; }
     let skinColors = ['#4ade80', '#f87171', '#22d3ee'];
     for (let i = 0; i < 3; i++) if (hit(L.classes[i])) setClass(skinColors[i]);
     if (hit(L.arrows[0])) cycleClass(-1); if (hit(L.arrows[1])) cycleClass(1);
@@ -2468,17 +2468,66 @@ const LOAD_TIPS = [
   'L\'Ingénieur soigne la base passivement : placez-vous près d\'elle.',
   'Espace : esquive rapide, la jauge se recharge en bas à gauche.',
   'Les tourelles montent jusqu\'au niveau 3 avec un double canon.'];
-function startLoading(dur, next, title, sub) { loadJob = { t0: Date.now(), dur, next, title: title || 'SURVIVAL BATTLE', sub: sub || 'Chargement…', tip: Math.floor(Math.random() * LOAD_TIPS.length) }; gameState = 'loading'; }
+function startLoading(dur, next, title, sub, dim) { loadJob = { t0: Date.now(), dur, next, dim: dim || 0, title: title || 'SURVIVAL BATTLE', sub: sub || 'Chargement…', tip: Math.floor(Math.random() * LOAD_TIPS.length) }; gameState = 'loading'; }
+// ===== FONDS DE L'ÉCRAN DE CHARGEMENT (un décor par dimension) =====
+function ridge(x, p) { return p.base + Math.sin(x * p.f1 + p.p1) * p.a1 + Math.sin(x * p.f2 + p.p2) * p.a2 + Math.sin(x * p.f3 + p.p3) * p.a3; }
+function drawRidge(W, H, y0, p, col, shift, topCol) {
+  ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 8) ctx.lineTo(x, y0 + ridge(x + shift, p)); ctx.lineTo(W, H); ctx.closePath();
+  if (topCol) { let g = ctx.createLinearGradient(0, y0 - 140, 0, H); g.addColorStop(0, topCol); g.addColorStop(1, col); ctx.fillStyle = g; } else ctx.fillStyle = col; ctx.fill();
+}
+function drawLoadBg(dim, W, H, t) {
+  let hz = H * 0.62, rnd = seededRand(4242 + dim);
+  const sky = (stops) => { let g = ctx.createLinearGradient(0, 0, 0, hz + 40); stops.forEach(s => g.addColorStop(s[0], s[1])); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); };
+  const stars = (n, a) => { for (let i = 0; i < n; i++) { let sx = rnd() * W, sy = rnd() * hz * 0.85, tw = 0.5 + 0.5 * Math.sin(t * (1 + rnd() * 2) + i); ctx.fillStyle = `rgba(255,255,255,${a * tw})`; ctx.beginPath(); ctx.arc(sx, sy, 0.6 + rnd() * 1.3, 0, Math.PI * 2); ctx.fill(); } };
+  const P = (base, a1, f1, a2, f2, a3, f3, ph) => ({ base, a1, f1, a2, f2, a3, f3, p1: ph, p2: ph * 1.7, p3: ph * 2.3 });
+  if (dim === 1) { // TERRE : crépuscule sur la campagne
+    sky([[0, '#0f172a'], [0.45, '#4c1d95'], [0.8, '#f472b6'], [1, '#fb923c']]); stars(40, 0.6);
+    let sx = W * 0.5, sy = hz - 10; let sg = ctx.createRadialGradient(sx, sy, 10, sx, sy, W * 0.45); sg.addColorStop(0, 'rgba(253,224,71,0.9)'); sg.addColorStop(0.15, 'rgba(251,146,60,0.55)'); sg.addColorStop(1, 'rgba(251,146,60,0)'); ctx.fillStyle = sg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(sx, sy, 38, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 4; i++) { let cx = ((i * 380 + t * (8 + i * 3)) % (W + 400)) - 200, cy = H * (0.14 + i * 0.07); ctx.fillStyle = `rgba(251,207,232,${0.18 + i * 0.03})`; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.ellipse(cx + k * 38, cy + (k % 2) * 6, 60, 15, 0, 0, Math.PI * 2); ctx.fill(); } }
+    drawRidge(W, H, hz - 60, P(0, 38, 0.004, 18, 0.011, 6, 0.03, 1), '#1e1b4b', t * 3, '#4c1d95');
+    drawRidge(W, H, hz - 10, P(0, 30, 0.006, 14, 0.016, 5, 0.04, 2.5), '#14532d', t * 8, '#166534');
+    drawRidge(W, H, hz + 45, P(0, 22, 0.008, 10, 0.02, 4, 0.05, 4), '#052e16', t * 16, '#14532d');
+    ctx.fillStyle = '#022c14'; for (let i = 0; i < 26; i++) { let tx = ((i * 97 - t * 16) % (W + 120) + W + 120) % (W + 120) - 60, ty = hz + 55 + ridge(tx + t * 16, P(0, 22, 0.008, 10, 0.02, 4, 0.05, 4)), h = 26 + (i * 13) % 22; ctx.beginPath(); ctx.moveTo(tx, ty - h); ctx.lineTo(tx + h * 0.35, ty); ctx.lineTo(tx - h * 0.35, ty); ctx.fill(); }
+    for (let i = 0; i < 26; i++) { let fx = (rnd() * W + Math.sin(t * 0.5 + i) * 30), fy = hz + rnd() * (H - hz) * 0.9 + Math.cos(t * 0.7 + i) * 14, a = 0.4 + 0.6 * Math.sin(t * 2 + i); ctx.fillStyle = `rgba(253,224,71,${Math.max(0, a) * 0.8})`; ctx.beginPath(); ctx.arc(fx, fy, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = `rgba(253,224,71,${Math.max(0, a) * 0.2})`; ctx.beginPath(); ctx.arc(fx, fy, 7, 0, Math.PI * 2); ctx.fill(); }
+  } else if (dim === 2) { // CYBER : ville néon
+    sky([[0, '#020617'], [0.5, '#2e1065'], [1, '#be185d']]);
+    let sx = W * 0.5, sy = hz - 80, r = Math.min(150, H * 0.24); let sg = ctx.createLinearGradient(0, sy - r, 0, sy + r); sg.addColorStop(0, '#fde047'); sg.addColorStop(0.5, '#fb7185'); sg.addColorStop(1, '#c026d3'); ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.clip(); ctx.fillStyle = sg; ctx.fillRect(sx - r, sy - r, r * 2, r * 2); ctx.fillStyle = '#1e0b3a'; for (let i = 0; i < 7; i++) { let yy = sy + i * r * 0.17 - 4 + ((t * 8) % (r * 0.17)); ctx.fillRect(sx - r, yy, r * 2, 2 + i * 1.6); } ctx.restore();
+    let wr = seededRand(99);
+    for (let layer = 0; layer < 2; layer++) { let x = -((t * (6 + layer * 10)) % 200); ctx.fillStyle = layer ? '#0b0620' : '#1a0b3d'; while (x < W + 200) { let bw = 40 + wr() * 70, bh = (layer ? 70 : 110) + wr() * 120; ctx.fillRect(x, hz - bh + (layer ? 0 : 20), bw, bh); ctx.fillStyle = layer ? 'rgba(34,211,238,0.7)' : 'rgba(217,70,239,0.55)'; for (let k = 0; k < 9; k++) { if (wr() < 0.5) ctx.fillRect(x + 5 + wr() * (bw - 12), hz - bh + 28 + wr() * (bh - 30) + (layer ? 0 : 20), 3, 3); } ctx.fillStyle = layer ? '#0b0620' : '#1a0b3d'; x += bw + 4 + wr() * 8; } }
+    ctx.fillStyle = '#0a0418'; ctx.fillRect(0, hz, W, H - hz);
+    ctx.strokeStyle = 'rgba(217,70,239,0.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = -20; i <= 20; i++) { ctx.moveTo(W / 2 + i * 40, hz); ctx.lineTo(W / 2 + i * 260, H); } for (let k = 0; k < 14; k++) { let yy = hz + Math.pow((k + (t * 0.9) % 1) / 14, 2.2) * (H - hz); ctx.moveTo(0, yy); ctx.lineTo(W, yy); } ctx.stroke();
+    let hg = ctx.createLinearGradient(0, hz - 30, 0, hz + 60); hg.addColorStop(0, 'rgba(236,72,153,0.5)'); hg.addColorStop(1, 'rgba(236,72,153,0)'); ctx.fillStyle = hg; ctx.fillRect(0, hz - 30, W, 90);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'; for (let yy = 0; yy < H; yy += 4) ctx.fillRect(0, yy, W, 1.5);
+  } else if (dim === 3) { // MAGMA : volcan en éruption
+    sky([[0, '#0c0a09'], [0.55, '#450a0a'], [1, '#c2410c']]);
+    for (let i = 0; i < 5; i++) { let cx = ((i * 420 + t * (10 + i * 4)) % (W + 500)) - 250, cy = H * (0.1 + i * 0.07); ctx.fillStyle = 'rgba(41,37,36,0.55)'; for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.ellipse(cx + k * 50, cy + (k % 2) * 8, 80, 22, 0, 0, Math.PI * 2); ctx.fill(); } }
+    let vx = W * 0.5, vt = hz - H * 0.34, vw = Math.min(W * 0.42, 460);
+    let glow = ctx.createRadialGradient(vx, vt, 5, vx, vt, vw * 0.9); glow.addColorStop(0, 'rgba(253,224,71,0.85)'); glow.addColorStop(0.25, 'rgba(249,115,22,0.5)'); glow.addColorStop(1, 'rgba(249,115,22,0)'); ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#1c1917'; ctx.beginPath(); ctx.moveTo(vx - vw, hz + 10); ctx.lineTo(vx - 46, vt + 6); ctx.lineTo(vx + 46, vt + 6); ctx.lineTo(vx + vw, hz + 10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fdba74'; ctx.beginPath(); ctx.ellipse(vx, vt + 6, 46, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineCap = 'round'; for (let k = 0; k < 4; k++) { let off = (k - 1.5) * 34, wob = Math.sin(t * 2 + k) * 4; ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 7 - k % 2 * 2; ctx.beginPath(); ctx.moveTo(vx + off * 0.45, vt + 12); ctx.quadraticCurveTo(vx + off * 1.2 + wob, (vt + hz) / 2, vx + off * 2.2, hz + 6); ctx.stroke(); ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2; ctx.stroke(); }
+    drawRidge(W, H, hz + 20, P(0, 26, 0.007, 12, 0.02, 4, 0.05, 3), '#0c0a09', t * 6, '#292524');
+    drawRidge(W, H, hz + 60, P(0, 18, 0.01, 8, 0.03, 3, 0.07, 5), '#050403', t * 14, '#1c1917');
+    let lg = ctx.createLinearGradient(0, H - 90, 0, H); lg.addColorStop(0, 'rgba(249,115,22,0)'); lg.addColorStop(1, 'rgba(249,115,22,0.55)'); ctx.fillStyle = lg; ctx.fillRect(0, H - 90, W, 90);
+    for (let i = 0; i < 50; i++) { let ph = (t * (0.12 + (i % 5) * 0.04) + i * 0.137) % 1, ex = (i * 163 % W) + Math.sin(t + i) * 24, ey = H - ph * H * 0.95; ctx.fillStyle = `rgba(${i % 3 ? 253 : 251},${i % 3 ? 186 : 146},60,${(1 - ph) * 0.9})`; ctx.beginPath(); ctx.arc(ex, ey, 1.4 + (i % 3), 0, Math.PI * 2); ctx.fill(); }
+  } else { // DÉMARRAGE : nuit étoilée sur les montagnes
+    sky([[0, '#020617'], [0.55, '#1e1b4b'], [1, '#0c4a6e']]); stars(90, 0.9);
+    let mx = W * 0.78, my = H * 0.2; let mg = ctx.createRadialGradient(mx, my, 6, mx, my, 150); mg.addColorStop(0, 'rgba(224,231,255,0.5)'); mg.addColorStop(1, 'rgba(224,231,255,0)'); ctx.fillStyle = mg; ctx.fillRect(mx - 160, my - 160, 320, 320); ctx.fillStyle = '#e0e7ff'; ctx.beginPath(); ctx.arc(mx, my, 30, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = 'rgba(165,180,252,0.5)'; ctx.beginPath(); ctx.arc(mx - 9, my - 6, 7, 0, Math.PI * 2); ctx.arc(mx + 10, my + 9, 5, 0, Math.PI * 2); ctx.fill();
+    let sh = (t * 0.5) % 1; ctx.strokeStyle = `rgba(255,255,255,${1 - sh})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(W * 0.2 + sh * 220, H * 0.1 + sh * 90); ctx.lineTo(W * 0.2 + sh * 220 - 50, H * 0.1 + sh * 90 - 20); ctx.stroke();
+    drawRidge(W, H, hz - 70, P(0, 50, 0.004, 26, 0.012, 8, 0.03, 0.5), '#1e1b4b', t * 3, '#312e81');
+    drawRidge(W, H, hz - 10, P(0, 38, 0.006, 18, 0.017, 6, 0.04, 2), '#0f172a', t * 8, '#1e293b');
+    drawRidge(W, H, hz + 50, P(0, 24, 0.009, 10, 0.024, 4, 0.06, 4), '#020617', t * 16, '#0b1220');
+    ctx.strokeStyle = 'rgba(56,189,248,0.1)'; ctx.lineWidth = 1; ctx.beginPath(); for (let i = -12; i <= 12; i++) { ctx.moveTo(W / 2 + i * 30, H * 0.8); ctx.lineTo(W / 2 + i * 160, H); } ctx.stroke();
+  }
+  // voile sombre central pour garder le texte lisible
+  let vg = ctx.createRadialGradient(W / 2, H * 0.5, H * 0.15, W / 2, H * 0.5, H * 0.85); vg.addColorStop(0, 'rgba(2,6,23,0.55)'); vg.addColorStop(1, 'rgba(2,6,23,0.05)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+}
 function drawLoading() {
   let W = canvas.width, H = canvas.height, j = loadJob; if (!j) { gameState = 'lobby'; return; }
   let el = Date.now() - j.t0, t = el / 1000, p = Math.min(1, el / j.dur), midX = W / 2, midY = H / 2;
   if (el >= j.dur) { let n = j.next; loadJob = null; if (n) n(); return; }
-  let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#020617'); g.addColorStop(0.55, '#1e1b4b'); g.addColorStop(1, '#0c4a6e'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // grille en perspective + particules
-  ctx.strokeStyle = 'rgba(56,189,248,0.12)'; ctx.lineWidth = 1; ctx.beginPath(); let hy = H * 0.62;
-  for (let i = -12; i <= 12; i++) { ctx.moveTo(midX + i * 30, hy); ctx.lineTo(midX + i * 160, H); }
-  for (let k = 0; k < 9; k++) { let yy = hy + Math.pow((k + (t * 0.7) % 1) / 9, 2) * (H - hy); ctx.moveTo(0, yy); ctx.lineTo(W, yy); } ctx.stroke();
-  for (let i = 0; i < 40; i++) { let sx = (i * 137.5) % W, sy = ((i * 71 - t * (14 + i % 5 * 6)) % H + H) % H; ctx.fillStyle = `rgba(165,180,252,${0.15 + (i % 4) * 0.08})`; ctx.beginPath(); ctx.arc(sx, sy, 1 + i % 3, 0, Math.PI * 2); ctx.fill(); }
+  drawLoadBg(j.dim || 0, W, H, t);
   // anneau tournant
   let rr = Math.min(70, H * 0.12), cy = midY - H * 0.12;
   ctx.save(); ctx.translate(midX, cy); ctx.fillStyle = 'rgba(56,189,248,0.1)'; ctx.beginPath(); ctx.arc(0, 0, rr * 1.7, 0, Math.PI * 2); ctx.fill();
