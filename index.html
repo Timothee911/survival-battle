@@ -2582,7 +2582,32 @@ function buildScene(dim, W, H) {
   let gc = mkc(160, 160), gx = gc.getContext('2d'), id = gx.createImageData(160, 160); for (let i = 0; i < id.data.length; i += 4) { let v = Math.floor(rnd() * 255); id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } gx.putImageData(id, 0, 0); S.grain = gc;
   return S;
 }
+// ===== FONDS PHOTORÉALISTES (images calculées en 3D, voir tools/fonds) =====
+const BG_SRC = ['assets/bg_lobby.jpg', 'assets/bg_terre.jpg', 'assets/bg_cyber.jpg', 'assets/bg_magma.jpg'];
+const BG_IMG = BG_SRC.map(s => { let i = new Image(); i.src = s; return i; });
+let GRAIN = null;
+function grainCanvas() { if (GRAIN) return GRAIN; let c = mkc(160, 160), g = c.getContext('2d'), d = g.createImageData(160, 160); for (let i = 0; i < d.data.length; i += 4) { let v = Math.random() * 255 | 0; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); return GRAIN = c; }
+function drawPhotoBg(dim, W, H, t) {
+  let im = BG_IMG[dim]; if (!im || !im.complete || !im.naturalWidth) return false;
+  let s = Math.max(W / im.naturalWidth, H / im.naturalHeight) * (1.08 + 0.03 * Math.sin(t * 0.045)), w = im.naturalWidth * s, h = im.naturalHeight * s;
+  let x = (W - w) / 2 + Math.sin(t * 0.035) * (w - W) * 0.42, y = (H - h) / 2 + Math.cos(t * 0.028) * (h - H) * 0.3;
+  ctx.drawImage(im, x, y, w, h);
+  if (dim === 0 || dim === 1) { // poussière / pollen dans la lumière
+    for (let i = 0; i < 46; i++) { let ph = (t * (0.015 + (i % 7) * 0.005) + i * 0.173) % 1, bx = (i * 211.7 % W) + Math.sin(t * 0.5 + i) * 34, by = H * 0.98 - ph * H * 0.9, a = Math.sin(ph * Math.PI) * (dim ? 0.45 : 0.6); ctx.fillStyle = dim ? `rgba(255,250,225,${a})` : `rgba(255,200,140,${a})`; ctx.beginPath(); ctx.arc(bx, by, 0.9 + (i % 4) * 0.7, 0, Math.PI * 2); ctx.fill(); }
+    let lg = ctx.createRadialGradient(W * (dim ? 0.8 : 0.83), H * (dim ? 0.05 : 0.2), 10, W * 0.8, H * 0.15, W * 0.6); lg.addColorStop(0, `rgba(255,${dim ? 245 : 190},${dim ? 210 : 130},${0.18 + 0.05 * Math.sin(t * 0.7)})`); lg.addColorStop(1, 'rgba(255,200,140,0)'); ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H); ctx.restore();
+  } else if (dim === 2) { // pluie fine + lueurs qui clignotent
+    ctx.strokeStyle = 'rgba(200,210,255,0.22)'; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < 180; i++) { let rx = (i * 97.3 + t * 70) % (W + 100) - 50, ry = ((i * 53.1 + t * 1000) % (H + 60)) - 30; ctx.moveTo(rx, ry); ctx.lineTo(rx - 4, ry + 20); } ctx.stroke();
+    for (let i = 0; i < 3; i++) { let fx = ((t * (60 + i * 30) + i * 500) % (W + 300)) - 150, fy = H * (0.22 + i * 0.06); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(fx, fy, 1.6, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = Math.sin(t * 8 + i) > 0 ? 'rgba(255,60,60,0.9)' : 'rgba(255,60,60,0.2)'; ctx.beginPath(); ctx.arc(fx - 6, fy, 1.4, 0, Math.PI * 2); ctx.fill(); }
+  } else if (dim === 3) { // braises et cendres
+    for (let i = 0; i < 90; i++) { let ph = (t * (0.08 + (i % 6) * 0.03) + i * 0.0913) % 1, ex = (i * 173.3 % W) + Math.sin(t * 0.8 + i) * 26, ey = H - ph * H * 1.05, a = (1 - ph) * 0.9; ctx.fillStyle = `rgba(255,${130 + (i % 4) * 30},50,${a})`; ctx.beginPath(); ctx.arc(ex, ey, 0.9 + (i % 3) * 0.8, 0, Math.PI * 2); ctx.fill(); }
+    let hg = ctx.createLinearGradient(0, H * 0.6, 0, H); hg.addColorStop(0, 'rgba(255,90,20,0)'); hg.addColorStop(1, `rgba(255,90,20,${0.12 + 0.06 * Math.sin(t * 2.3)})`); ctx.fillStyle = hg; ctx.fillRect(0, H * 0.6, W, H * 0.4);
+  }
+  ctx.save(); ctx.globalAlpha = 0.07; ctx.globalCompositeOperation = 'overlay'; ctx.translate((Math.random() * 160) | 0, (Math.random() * 160) | 0); ctx.fillStyle = ctx.createPattern(grainCanvas(), 'repeat'); ctx.fillRect(-160, -160, W + 320, H + 320); ctx.restore();
+  let vg = ctx.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, H * 1.05); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.5)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  return true;
+}
 function drawScene(dim, W, H, t) {
+  if (drawPhotoBg(dim, W, H, t)) return;
   ensureScenes(W, H); let S = SCENES[dim] || (SCENES[dim] = buildScene(dim, W, H)), pad = S.pad, ox = Math.sin(t * 0.09) * pad * 0.8, hz = S.hz;
   ctx.drawImage(S.sky, 0, 0); ctx.drawImage(S.clouds, -pad + ox * 0.25 + Math.sin(t * 0.05) * 30, 0); ctx.drawImage(S.far, -pad + ox * 0.45, 0); ctx.drawImage(S.mid, -pad + ox * 0.75, 0); ctx.drawImage(S.near, -pad + ox * 1.1, 0);
   // effets animés selon le décor
