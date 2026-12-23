@@ -156,7 +156,7 @@
     </header>
     <main class="lb-view" id="uView"></main>
     <footer class="lb-foot">
-      <button type="button" id="uSound"></button>
+      <button type="button" id="uSound"></button><button type="button" id="uMusic"></button>
       <span class="keys">ZQSD bouger, clic tirer, R recharger, Espace esquiver, F capacité, 1 2 3 armes</span>
     </footer>
   </div>
@@ -255,21 +255,93 @@ function triggerShake(i, d) { shakeIntensity = i; shakeTimer = d; }
 function addFloatingText(x, y, text, color, isCrit = false) { floatingTexts.push({ x: x+(Math.random()-0.5)*20, y: y+(Math.random()-0.5)*20, text: text, color: color, life: 40, dy: -1-Math.random(), isCrit: isCrit }); }
 
 // --- SYSTEME AUDIO ---
-let audioCtx = null;
-function initAudio() { try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); else if (audioCtx.state === 'suspended') audioCtx.resume(); } catch(e) {} }
-let soundOn = true;
-function playSound(type) {
-  if (!audioCtx || !soundOn) return;
-  try {
-    let now = audioCtx.currentTime; let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain(); osc.connect(gain); gain.connect(audioCtx.destination);
-    if (type === 'shoot') { osc.type='square'; osc.frequency.setValueAtTime(400,now); osc.frequency.exponentialRampToValueAtTime(100,now+0.08); gain.gain.setValueAtTime(0.06,now); gain.gain.linearRampToValueAtTime(0.01,now+0.08); osc.start(now); osc.stop(now+0.08); }
-    else if (type === 'explosion') { osc.type='sawtooth'; osc.frequency.setValueAtTime(140,now); osc.frequency.linearRampToValueAtTime(20,now+0.35); gain.gain.setValueAtTime(0.2,now); gain.gain.linearRampToValueAtTime(0.01,now+0.35); osc.start(now); osc.stop(now+0.35); }
-    else if (type === 'hit') { osc.type='triangle'; osc.frequency.setValueAtTime(220,now); osc.frequency.linearRampToValueAtTime(70,now+0.06); gain.gain.setValueAtTime(0.1,now); gain.gain.linearRampToValueAtTime(0.01,now+0.06); osc.start(now); osc.stop(now+0.06); }
-    else if (type === 'boss_spawn') { osc.type='sawtooth'; osc.frequency.setValueAtTime(80,now); osc.frequency.exponentialRampToValueAtTime(250,now+0.8); gain.gain.setValueAtTime(0.2,now); gain.gain.linearRampToValueAtTime(0.01,now+0.8); osc.start(now); osc.stop(now+0.8); }
-    else if (type === 'portal') { osc.type='sine'; osc.frequency.setValueAtTime(150,now); osc.frequency.exponentialRampToValueAtTime(600,now+1.5); gain.gain.setValueAtTime(0.3,now); gain.gain.linearRampToValueAtTime(0.01,now+1.5); osc.start(now); osc.stop(now+1.5); }
-    else if (type === 'powerup') { osc.type='sine'; osc.frequency.setValueAtTime(520,now); osc.frequency.exponentialRampToValueAtTime(1040,now+0.2); gain.gain.setValueAtTime(0.15,now); gain.gain.linearRampToValueAtTime(0.01,now+0.25); osc.start(now); osc.stop(now+0.25); }
-  } catch(e) {}
+// ===== SON : vrais bruitages, musique en couches et ambiances (fichiers fabriqués par tools/sons/build.py) =====
+let audioCtx = null, soundOn = true, musicOn = true;
+try { soundOn = localStorage.getItem('sbSon') !== '0'; musicOn = localStorage.getItem('sbMusique') !== '0'; } catch (e) {}
+// v : volume, r : variation de hauteur, n : nombre de variantes, min : délai minimal entre deux (ms), d : volume baissé avec la distance
+const SONS = {
+  carabine: { n: 4, v: 0.5, r: 0.05 }, pompe: { n: 2, v: 0.8, r: 0.04 }, pompe_arme: { v: 0.4, r: 0.04 }, roquette: { v: 0.75, r: 0.05 }, tourelle: { n: 2, v: 0.26, r: 0.06, min: 45, d: 1 },
+  recharge_carabine: { v: 0.5 }, recharge_pompe: { v: 0.5 }, recharge_roquette: { v: 0.55 }, change_arme: { v: 0.4 }, vide: { v: 0.4 },
+  explosion: { n: 2, v: 0.85, r: 0.1, min: 60, d: 1, duck: 1 }, impact: { n: 3, v: 0.34, r: 0.14, min: 35, d: 1 }, critique: { v: 0.5, r: 0.08, min: 50, d: 1 },
+  zombie: { n: 4, v: 0.42, r: 0.1, min: 250, d: 1 }, zombie_cri: { v: 0.34, r: 0.1, min: 900, d: 1 }, zombie_mort: { n: 3, v: 0.42, r: 0.13, min: 90, d: 1 },
+  boss_cri: { v: 0.95, min: 1500, duck: 1 }, boss_tir: { v: 0.5, r: 0.06, min: 120 }, crachat: { f: 'boss_tir', v: 0.2, base: 1.9, r: 0.12, min: 120, d: 1 },
+  blesse: { v: 0.7, r: 0.08, min: 380 }, base: { v: 0.42, r: 0.12, min: 300 }, brulure: { v: 0.6, r: 0.1, min: 300 }, coeur: { v: 0.75, min: 500 },
+  pas_terre: { n: 3, v: 0.16, r: 0.12 }, pas_cyber: { n: 3, v: 0.13, r: 0.1 }, pas_magma: { n: 3, v: 0.16, r: 0.12 },
+  esquive: { v: 0.5, r: 0.08 }, adrenaline: { v: 0.8 }, onde: { v: 1, duck: 1 }, pose_tourelle: { v: 0.65 }, soin: { v: 0.6 }, gilet: { v: 0.65 },
+  vague: { v: 0.6, min: 800 }, vague_finie: { v: 0.5 }, nuit: { v: 0.6 }, passage: { v: 0.8, duck: 1 }, traverse: { v: 0.75, min: 800 }, defaite: { v: 0.9 }, victoire: { v: 0.9 },
+  jouer: { v: 0.8 }, clic: { v: 0.4 }, choix: { v: 0.45 }, achat: { v: 0.6 }, refus: { v: 0.45 }
+};
+const BOUCLES = { musique_lobby: 32, musique_combat: 32, musique_boss: 32, amb_terre: 16, amb_cyber: 16, amb_magma: 16 };
+const son = { bruts: {}, bufs: {}, last: {}, prev: {}, voix: 0, pistes: {}, bus: {}, grogne: 0, pas: 0, coeur: 0, nuit: false, recharge: null, duck: 0 };
+const fichiersDe = k => { let s = SONS[k], f = s.f || k; return s.n ? Array.from({ length: s.n }, (_, i) => f + (i + 1)) : [f]; };
+function chargerSon(f) { // télécharge tout de suite ; le décodage attend le premier geste du joueur
+  if (son.rate > 12) return; // hors ligne : on n'insiste pas
+  if (!son.bruts[f]) son.bruts[f] = fetch('assets/sons/' + f + '.mp3').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  if (audioCtx && !son.bufs[f]) { son.bufs[f] = 1; son.bruts[f].then(b => new Promise((ok, ko) => audioCtx.decodeAudioData(b.slice(0), ok, ko))).then(b => { son.bufs[f] = b; if (BOUCLES[f]) son.bruts[f] = Promise.resolve(null); }).catch(() => { son.bufs[f] = 0; son.bruts[f] = null; son.rate = (son.rate || 0) + 1; }); }
+  son.bruts[f] && son.bruts[f].catch(() => {});
 }
+function initAudio() {
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      let G = v => { let g = audioCtx.createGain(); g.gain.value = v; return g; }, b = son.bus, c = audioCtx.createDynamicsCompressor();
+      c.threshold.value = -12; c.ratio.value = 6; c.attack.value = 0.003; c.release.value = 0.18;
+      b.tout = G(soundOn ? 1 : 0); b.jeu = G(1); b.musique = G(0); b.amb = G(0); b.filtre = audioCtx.createBiquadFilter(); b.filtre.type = 'lowpass'; b.filtre.frequency.value = 18000; // pause et vie basse : tout s'étouffe
+      b.musique.connect(b.filtre); b.amb.connect(b.filtre); b.filtre.connect(b.tout); b.jeu.connect(b.tout); b.fin = G(0.8); b.tout.connect(c); c.connect(b.fin); b.fin.connect(audioCtx.destination);
+      for (let k in SONS) fichiersDe(k).forEach(chargerSon); chargerSon('musique_lobby'); chargerSon('musique_combat'); chargerSon('musique_boss');
+    }
+    if (audioCtx.state !== 'running' && !document.hidden) audioCtx.resume().catch(() => {});
+  } catch (e) {}
+}
+function jouer(k, o) {
+  let s = SONS[k]; if (!audioCtx || !soundOn || !s || audioCtx.state !== 'running') return null; o = o || {};
+  let t = performance.now(); if (s.min && t - (son.last[k] || -1e9) < s.min) return null; if (son.voix > 36) return null;
+  let l = fichiersDe(k), i = Math.floor(Math.random() * l.length); if (l.length > 1 && i === son.prev[k]) i = (i + 1) % l.length; // jamais deux fois la même prise de suite
+  let buf = son.bufs[l[i]]; if (!buf || buf === 1) return null; son.last[k] = t; son.prev[k] = i;
+  let n = audioCtx.createBufferSource(), g = audioCtx.createGain(), v = s.v * (o.v || 1), out = g;
+  n.buffer = buf; n.playbackRate.value = (s.base || 1) * (o.rate || 1) * (1 + (Math.random() * 2 - 1) * (s.r || 0));
+  if (o.x !== undefined) { // position à l'écran : gauche / droite, et plus faible de loin
+    if (s.d) v *= 1 / (1 + Math.hypot(o.x - player.x, o.y - player.y) / 520);
+    if (audioCtx.createStereoPanner) { out = audioCtx.createStereoPanner(); out.pan.value = Math.max(-0.75, Math.min(0.75, (o.x / canvas.width * 2 - 1) * 0.8)); g.connect(out); }
+  }
+  g.gain.value = v; n.connect(g); out.connect(son.bus.jeu); son.voix++; n.onended = () => { son.voix--; }; n.start(audioCtx.currentTime + (o.dans || 0)); if (s.duck) son.duck = t + 450;
+  return { stop() { try { g.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02); n.stop(audioCtx.currentTime + 0.12); } catch (e) {} } };
+}
+function stopRecharge() { if (son.recharge) { son.recharge.stop(); son.recharge = null; } }
+function volume(p, v, dt) { if (Math.abs((p.cible === undefined ? -1 : p.cible) - v) < 0.004) return; p.cible = v; p.setTargetAtTime(v, audioCtx.currentTime, dt); }
+function piste(f, bus, v, dt, avec) { // lance, règle ou arrête une boucle ; « avec » : démarre calée sur une autre boucle
+  let p = son.pistes[f], t = audioCtx.currentTime, L = BOUCLES[f];
+  if (v > 0 && !p) {
+    chargerSon(f); let b = son.bufs[f]; if (!b || b === 1) return; let n = audioCtx.createBufferSource(), g = audioCtx.createGain(), pos = 0, a = avec && son.pistes[avec];
+    if (a) pos = (t - a.t0) % L; n.buffer = b; n.loop = true; n.loopStart = 0.15; n.loopEnd = 0.15 + L; g.gain.value = 0; n.connect(g); g.connect(bus); n.start(t, 0.15 + pos); p = son.pistes[f] = { n, g, t0: t - pos, zero: 0 };
+  }
+  if (!p) return; volume(p.g.gain, v, dt);
+  if (v > 0) p.zero = 0; else if (!p.zero) p.zero = t; else if (t - p.zero > dt * 6) { try { p.n.stop(); } catch (e) {} p.n.disconnect(); p.g.disconnect(); delete son.pistes[f]; }
+}
+function majSon() { // appelé à chaque image : musique, ambiance, grognements, pas, cœur
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  let b = son.bus, now = performance.now(), jeu = touchPlaying(), pause = gameState === 'paused' || gameState === 'reward', fin = gameState === 'gameover' || gameState === 'victory';
+  let part = jeu || pause || fin, versZone = gameState === 'loading' && loadJob && loadJob.dim, boss = part && enemies.some(e => e.isBoss), hp = player.hp / getPlayerMaxHp(), faible = gameState === 'playing' && hp < 0.3;
+  volume(b.tout.gain, soundOn ? 1 : 0, 0.04); volume(b.musique.gain, musicOn ? (now < son.duck ? 0.24 : 0.42) : 0, now < son.duck ? 0.04 : 0.35); volume(b.amb.gain, 0.5, 0.3);
+  volume(b.filtre.frequency, pause ? 480 : (faible ? 1500 : 18000), 0.15);
+  piste('musique_lobby', b.musique, !part && !versZone ? 1 : 0, 0.5);
+  let calme = !waveInProgress && !portal.active ? 0.6 : 1;
+  piste('musique_combat', b.musique, part && !fin ? (pause ? 0.7 : (currentDimension === 4 ? 0.45 : calme)) : 0, 0.5, 'musique_boss');
+  piste('musique_boss', b.musique, part && !fin && boss ? 0.8 : 0, 0.35, 'musique_combat');
+  ['amb_terre', 'amb_cyber', 'amb_magma'].forEach((f, i) => piste(f, b.amb, (part || versZone) && (versZone || currentDimension) === i + 1 ? (fin ? 0.5 : 1) : 0, 0.6));
+  if (!jeu) return;
+  if (now > son.grogne) { // un zombie au hasard grogne ; plus il y en a, plus c'est fréquent
+    let l = enemies.filter(e => e.state !== 'burrowed' && e.x > 0 && e.x < canvas.width && e.y > 0 && e.y < canvas.height); son.grogne = now + (l.length ? Math.max(420, 2600 - l.length * 170) * (0.6 + Math.random() * 0.8) : 500);
+    if (l.length) { let e = l[Math.floor(Math.random() * l.length)]; if (e.type === 'flyer') jouer('zombie_cri', { x: e.x, y: e.y, rate: 1.5, v: 0.6 }); else jouer('zombie', { x: e.x, y: e.y, rate: e.isBoss ? 0.6 : ({ tank: 0.74, summoner: 0.66, charger: 0.84, sprinter: 1.2, kamikaze: 1.14 }[e.type] || 1), v: e.isBoss ? 1.5 : 1 }); }
+  }
+  let w = player.walkCycle || 0; if (w === 0) son.pas = 1.6; else if (w - son.pas > 3.9 || w < son.pas - 3) { son.pas = w; jouer(['', 'pas_terre', 'pas_cyber', 'pas_magma', 'pas_magma'][currentDimension] || 'pas_terre'); }
+  if (faible && now > son.coeur) { son.coeur = now + 620 + hp * 1500; jouer('coeur'); }
+  let nuit = isNight(); if (nuit && !son.nuit) jouer('nuit'); son.nuit = nuit;
+}
+function basculeSon(m) { if (m) musicOn = !musicOn; else soundOn = !soundOn; try { localStorage.setItem('sbSon', soundOn ? '1' : '0'); localStorage.setItem('sbMusique', musicOn ? '1' : '0'); } catch (e) {} initAudio(); }
+['pointerdown', 'touchend', 'keydown'].forEach(t => window.addEventListener(t, initAudio, { passive: true, capture: true })); // les navigateurs n'autorisent le son qu'après un geste
+document.addEventListener('visibilitychange', () => { if (!audioCtx) return; if (document.hidden) audioCtx.suspend().catch(() => {}); else initAudio(); });
+if (location.protocol !== 'file:') { for (let k in SONS) fichiersDe(k).forEach(chargerSon); chargerSon('musique_lobby'); }
 
 // --- INITIALISATION DES CARTES ---
 function initMapEnvironment(dim) {
@@ -364,7 +436,7 @@ function goLandscape() {
   try { let el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {}); else if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
 }
 window.addEventListener('touchend', goLandscape, { once: true, passive: true });
-function doDash() { if ((gameState === 'playing' || gameState === 'admin_sandbox') && player.dashCooldown <= 0 && !player.isDashing) { player.isDashing = true; player.dashTimer = 15; player.dashCooldown = CLASSES[player.color].dash; spawnParticles(player.x, player.y, '#38bdf8', 15, 5); } }
+function doDash() { if ((gameState === 'playing' || gameState === 'admin_sandbox') && player.dashCooldown <= 0 && !player.isDashing) { player.isDashing = true; player.dashTimer = 15; jouer('esquive'); player.dashCooldown = CLASSES[player.color].dash; spawnParticles(player.x, player.y, '#38bdf8', 15, 5); } }
 function touchButtons() { let W = canvas.width, H = canvas.height; return { dash: { x: W - 90, y: H - 190, r: 52 }, pause: { x: W / 2, y: 128, r: 26 }, joy: { x: 150, y: H - 150, r: STICK_R }, ability: { x: W - 200, y: H - 100, r: 52 } }; }
 function touchPlaying() { return gameState === 'playing' || gameState === 'admin_sandbox'; }
 function onTouchStart(e) {
@@ -462,14 +534,14 @@ function endGame(isV) {
   if(gameState==='admin_sandbox') { player.hp=999999; baseCentral.hp=999999; return; }
   gameState = isV?'victory':'gameover'; money += runGain(); totalXP += runGain();
   try{localStorage.setItem('survivalMoney',money); localStorage.setItem('survivalXP',totalXP);}catch(e){}
-  endGameTime = Date.now(); firing = false; dimFlashAlpha = 0;
+  jouer(isV ? 'victoire' : 'defaite'); stopRecharge(); endGameTime = Date.now(); firing = false; dimFlashAlpha = 0;
 }
 
 function setupWave() {
   enemiesSpawnedInWave = 0; activeBoss = null;
   if(currentWave%5===0) { enemiesTotalInWave = 1; waveTimer = 9999; }
   else { enemiesTotalInWave = (currentDimension===1?4:(currentDimension===2?6:9)) + (currentWave-1)*3; waveTimer = 0; }
-  waveInProgress = true;
+  waveInProgress = true; if (currentWave % 5 !== 0) jouer('vague');
 }
 
 // Ouvre le portail vers la dimension suivante (fin des vagues, ou touche P)
@@ -477,13 +549,13 @@ function openPortal() {
   if (currentDimension >= 3 || portal.active) return;
   waveInProgress = false; enemies = []; enemyBullets = []; activeBoss = null; reward_cleanup();
   portal.active = true; portal.targetDim = currentDimension + 1; portal.x = canvas.width / 2; portal.y = Math.max(120, canvas.height * 0.22);
-  playSound('portal'); triggerShake(15, 30); dimFlashAlpha = 0.5;
+  jouer('passage'); triggerShake(15, 30); dimFlashAlpha = 0.5;
   addFloatingText(portal.x, portal.y + 90, 'Passage ouvert', '#fff', true);
 }
 function reward_cleanup() { currentRewards = []; }
 function enterDimension(dim) {
   unlockDim(dim); fxList = []; corpses = []; player.burn = 0;
-  playSound('portal'); triggerShake(25, 45); dimFlashAlpha = 1.0; currentDimension = dim; currentWave = 1; portal.active = false;
+  jouer('traverse'); triggerShake(25, 45); dimFlashAlpha = 1.0; currentDimension = dim; currentWave = 1; portal.active = false;
   initMapEnvironment(dim); baseCentral.maxHp = getBaseMaxHp(); baseCentral.hp = baseCentral.maxHp; player.x = canvas.width/2; player.y = canvas.height/2 + (dim===3?160:135); player.hp = getPlayerMaxHp();
   bullets=[]; enemyBullets=[]; enemies=[]; powerups=[]; barrels=[]; particles=[]; floatingTexts=[];
   for (let i = 0; i < turrets.length; i++) { let a = (i*Math.PI*2)/turrets.length; turrets[i].x = canvas.width/2 + Math.cos(a)*(baseCentral.w/2+25); turrets[i].y = canvas.height/2 + Math.sin(a)*(baseCentral.h/2+25); }
@@ -491,7 +563,7 @@ function enterDimension(dim) {
 }
 
 function openRewardSelection() {
-  gameState = 'reward'; let aR = [];
+  gameState = 'reward'; stopRecharge(); jouer('vague_finie'); let aR = [];
   const add = (id, name, desc, lvl, max) => { if (!max || lvl <= max) aR.push({ id, name, desc, lvl, max }); };
   let tl = upgrades.turretLevel + 1, ml = upgrades.mineLevel + 1, v = runPerks.vampirism + 1, pc = runPerks.piercing + 1;
   add('turret', 'Tourelle', tl === 3 ? 'Deux tourelles de plus, cadence maximale.' : 'Une tourelle tire seule sur les zombies proches.', tl, 3);
@@ -507,7 +579,7 @@ function openRewardSelection() {
 }
 
 function applyReward(id) {
-  playSound('powerup');
+  jouer(id === 'turret' ? 'pose_tourelle' : (id === 'heal' || id === 'overcharge' ? 'soin' : 'achat'));
   if (id === 'turret') { upgrades.turretLevel++; if (upgrades.turretLevel === 3) { turrets.push({ x: player.x-20, y: player.y, range: 160, shootCooldown: 0, level: 3 }); turrets.push({ x: player.x+20, y: player.y, range: 160, shootCooldown: 0, level: 3 }); } else { turrets.push({ x: player.x, y: player.y, range: 140+(upgrades.turretLevel*10), shootCooldown: 0, level: upgrades.turretLevel }); } }
   else if (id === 'mines') { upgrades.mineLevel++; let c = upgrades.mineLevel===1?3:(upgrades.mineLevel===2?5:7); for(let i=0; i<c; i++) { let a=(i*Math.PI*2)/c; mines.push({ x:player.x+Math.cos(a)*45, y:player.y+Math.sin(a)*45, radius:10, level:upgrades.mineLevel }); } }
   else if (id === 'barrel_reward') { let a = Math.random()*Math.PI*2; let d = 50+Math.random()*50; barrels.push({ x:Math.max(30,Math.min(canvas.width-30,player.x+Math.cos(a)*d)), y:Math.max(30,Math.min(canvas.height-30,player.y+Math.sin(a)*d)), radius:13, hp:1 }); }
@@ -553,17 +625,17 @@ function drawFx() {
 
 function createExplosion(x, y, radius, damage) {
   addExplosionFx(x, y, radius);
-  playSound('explosion'); triggerShake(8, 15); spawnParticles(x, y, '#ffffff', 5, 8); spawnParticles(x, y, '#fb923c', 15, 6); spawnParticles(x, y, '#451a03', 15, 4);
+  jouer('explosion', { x, y, rate: radius > 65 ? 0.85 : 1, v: radius < 50 ? 0.6 : 1 }); triggerShake(8, 15); spawnParticles(x, y, '#ffffff', 5, 8); spawnParticles(x, y, '#fb923c', 15, 6); spawnParticles(x, y, '#451a03', 15, 4);
   for (let j = enemies.length - 1; j >= 0; j--) {
     let e = enemies[j]; if (!e || e.state === 'burrowed') continue;
     if (Math.hypot(e.x - x, e.y - y) < e.radius + radius) { e.hp -= damage; addFloatingText(e.x, e.y, damage, '#facc15'); if (e.hp <= 0) { if (e.isBoss) activeBoss = null; enemies.splice(j, 1); addKillToCombo(); addCorpse(e); runStats.kills++; score += Math.round(5 * currentWave * currentDimension * getMultiplier()); } }
   }
   for (let b = barrels.length - 1; b >= 0; b--) { let bar = barrels[b]; if (Math.hypot(bar.x - x, bar.y - y) < bar.radius + radius && bar.hp > 0) { bar.hp = 0; createExplosion(bar.x, bar.y, 70, 5); } }
-  if (Math.hypot(player.x - x, player.y - y) < player.radius + radius && !player.isDashing && player.shieldTimer <= 0) { player.hp -= 1; playSound('hit'); triggerShake(10, 20); spawnParticles(player.x, player.y, '#ef4444', 10, 4); if (player.hp <= 0) endGame(false); }
+  if (Math.hypot(player.x - x, player.y - y) < player.radius + radius && !player.isDashing && player.shieldTimer <= 0) { player.hp -= 1; jouer('blesse'); triggerShake(10, 20); spawnParticles(player.x, player.y, '#ef4444', 10, 4); if (player.hp <= 0) endGame(false); }
 }
 
 function shoot() {
-  playSound('shoot'); player.recoil = 8; const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  jouer({ shotgun: 'pompe', rocket: 'roquette' }[player.currentWeapon] || 'carabine'); if (player.currentWeapon === 'shotgun' && player.ammo.shotgun > 1) jouer('pompe_arme', { dans: 0.2 }); player.recoil = 8; const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
   let cClass = CLASSES[player.color] || CLASSES['#4ade80']; let bulletDamage = (1 + upgrades.damage) * cClass.dmg;
   const createB = (a, rad, dmg, col, maxD, pierce, isRck) => { runStats.shots++; return { id: ++bulletIdCounter, x: player.x, y: player.y, startX: player.x, startY: player.y, dx: Math.cos(a)*(isRck?5:12), dy: Math.sin(a)*(isRck?5:12), radius: rad, damage: dmg, color: col, maxDist: maxD, pierceLeft: pierce, hitList: [], isRocket: isRck, explosive: runPerks.explosive > 0, history: [] }; };
   if (player.currentWeapon === 'shotgun' && (upgrades.shotgunLevel > 0 || gameState === 'admin_sandbox')) { let sl = Math.max(1, upgrades.shotgunLevel); let c = 2+sl; let sp = 0.5; for (let i = 0; i < c; i++) { let off = c>1 ? -sp/2+(i*(sp/(c-1))) : 0; bullets.push(createB(angle+off, 3.5, bulletDamage+sl, '#fb923c', 200, runPerks.piercing, false)); } }
@@ -577,7 +649,7 @@ function spawnEnemy() {
   let spdMult = currentDimension===1 ? 1 : (currentDimension===2 ? 1.15 : 1.35);
 
   if (currentWave % 5 === 0 && enemiesSpawnedInWave === 0) {
-    playSound('boss_spawn'); let bossHp = Math.round((40+(currentWave*20))*hpMult); if(currentDimension===3) bossHp += 1500; bossHp = Math.round(bossHp * diff().hp);
+    jouer('boss_cri'); let bossHp = Math.round((40+(currentWave*20))*hpMult); if(currentDimension===3) bossHp += 1500; bossHp = Math.round(bossHp * diff().hp);
     enemies.push({ id: ++enemyIdCounter, x: canvas.width/2, y: -80, radius: currentDimension===3?55:42, speed: currentDimension===3?1.4:0.6*spdMult, hp: bossHp, maxHp: bossHp, type: 'boss', shootCooldown: 0, isBoss: true, angle: 0, walkCycle: 0, dim: currentDimension, phase2: false });
     activeBoss = enemies[enemies.length-1]; enemiesSpawnedInWave++; return;
   }
@@ -681,7 +753,7 @@ function update() {
     t.shootCooldown++; let fireRate = t.level === 1 ? 65 : (t.level === 2 ? 45 : 30); let turretDmg = 1 + Math.floor(upgrades.damage * 0.4);
     let closestEnemy = null; let minDist = t.range;
     for (let e of enemies) { if(e.state === 'burrowed') continue; let dist = Math.hypot(e.x - t.x, e.y - t.y); if (dist < minDist) { minDist = dist; closestEnemy = e; } }
-    if (closestEnemy && t.shootCooldown > fireRate) { t.shootCooldown = 0; let angle = Math.atan2(closestEnemy.y - t.y, closestEnemy.x - t.x); bullets.push({ id: ++bulletIdCounter, x: t.x, y: t.y, startX: t.x, startY: t.y, dx: Math.cos(angle) * 12, dy: Math.sin(angle) * 12, radius: 3, damage: turretDmg, color: '#22d3ee', maxDist: t.range, pierceLeft: 0, hitList: [], history: [] }); }
+    if (closestEnemy && t.shootCooldown > fireRate) { t.shootCooldown = 0; jouer('tourelle', { x: t.x, y: t.y }); let angle = Math.atan2(closestEnemy.y - t.y, closestEnemy.x - t.x); bullets.push({ id: ++bulletIdCounter, x: t.x, y: t.y, startX: t.x, startY: t.y, dx: Math.cos(angle) * 12, dy: Math.sin(angle) * 12, radius: 3, damage: turretDmg, color: '#22d3ee', maxDist: t.range, pierceLeft: 0, hitList: [], history: [] }); }
   }
 
   for (let i = mines.length - 1; i >= 0; i--) {
@@ -692,7 +764,7 @@ function update() {
 
   for (let i = powerups.length - 1; i >= 0; i--) {
     let p = powerups[i]; p.y += Math.sin(Date.now() * 0.005) * 0.2;
-    if (Math.hypot(player.x - p.x, player.y - p.y) < player.radius + p.radius) { playSound('powerup'); if (p.type === 'heal') { player.hp = Math.min(getPlayerMaxHp(), player.hp + 35); } else if (p.type === 'shield') player.shieldTimer = 300; powerups.splice(i, 1); }
+    if (Math.hypot(player.x - p.x, player.y - p.y) < player.radius + p.radius) { jouer(p.type === 'heal' ? 'soin' : 'gilet'); if (p.type === 'heal') { player.hp = Math.min(getPlayerMaxHp(), player.hp + 35); } else if (p.type === 'shield') player.shieldTimer = 300; powerups.splice(i, 1); }
   }
 
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -717,7 +789,7 @@ function update() {
             // la balle renvoyée part un peu devant le joueur, dans la direction opposée
             enemyBullets.push({ x: player.x - eb.dx * 3, y: player.y - eb.dy * 3, dx: -eb.dx, dy: -eb.dy, radius: 4, color: '#f87171', history: [], isFriendly: true });
         }
-        player.hp -= dmg; playSound('hit'); triggerShake(6, 12); spawnParticles(player.x, player.y, '#ef4444', 8, 4); enemyBullets.splice(i, 1);
+        player.hp -= dmg; jouer('blesse'); triggerShake(6, 12); spawnParticles(player.x, player.y, '#ef4444', 8, 4); enemyBullets.splice(i, 1);
         if (player.hp <= 0) { if (gameState==='admin_sandbox') player.hp = getPlayerMaxHp(); else endGame(false); } continue;
     }
     if (eb.isFriendly) {
@@ -730,7 +802,7 @@ function update() {
         }
         if(hitE) { enemyBullets.splice(i,1); continue; }
     }
-    if (!eb.isFriendly && eb.x >= baseCentral.x && eb.x <= baseCentral.x + baseCentral.w && eb.y >= baseCentral.y && eb.y <= baseCentral.y + baseCentral.h) { baseCentral.hp -= 1.8 * enemyDmgMult; playSound('hit'); triggerShake(5, 8); spawnParticles(eb.x, eb.y, '#0284c7', 6, 3); enemyBullets.splice(i, 1); if (baseCentral.hp <= 0) { if(gameState==='admin_sandbox') baseCentral.hp=baseCentral.maxHp; else endGame(false); } continue; }
+    if (!eb.isFriendly && eb.x >= baseCentral.x && eb.x <= baseCentral.x + baseCentral.w && eb.y >= baseCentral.y && eb.y <= baseCentral.y + baseCentral.h) { baseCentral.hp -= 1.8 * enemyDmgMult; jouer('base', { x: eb.x, y: eb.y }); triggerShake(5, 8); spawnParticles(eb.x, eb.y, '#0284c7', 6, 3); enemyBullets.splice(i, 1); if (baseCentral.hp <= 0) { if(gameState==='admin_sandbox') baseCentral.hp=baseCentral.maxHp; else endGame(false); } continue; }
     if (eb.x < 0 || eb.x > canvas.width || eb.y < 0 || eb.y > canvas.height) { enemyBullets.splice(i, 1); }
   }
 
@@ -743,7 +815,7 @@ function update() {
 
     e.walkCycle += e.speed * 0.3;
 
-    if (e.isBoss && e.hp < e.maxHp / 2 && !e.phase2) { e.phase2 = true; e.speed *= 1.4; triggerShake(15, 30); playSound('boss_spawn'); spawnParticles(e.x, e.y, '#ffffff', 40, 8); }
+    if (e.isBoss && e.hp < e.maxHp / 2 && !e.phase2) { e.phase2 = true; e.speed *= 1.4; triggerShake(15, 30); jouer('boss_cri', { rate: 1.12 }); spawnParticles(e.x, e.y, '#ffffff', 40, 8); }
 
     if (e.type === 'healer') {
       if(!e.timer) e.timer=0; e.timer++;
@@ -751,6 +823,7 @@ function update() {
     }
     else if (e.type === 'kamikaze') {
       // CORRECTIF : on retire le kamikaze AVANT l'explosion pour ne pas supprimer le mauvais ennemi
+      if (distPlayer < 260 && !e.crie) { e.crie = true; jouer('zombie_cri', { x: e.x, y: e.y, rate: 1.12, v: 1.3 }); }
       if (distPlayer < 40) { enemies.splice(i, 1); createExplosion(e.x, e.y, 60, 2 * enemyDmgMult); continue; }
     }
     else if (e.type === 'burrower') {
@@ -760,7 +833,7 @@ function update() {
     }
     else if (e.type === 'charger') {
        let angleToPlayer = Math.atan2(targetY - e.y, targetX - e.x); let diff = Math.abs(e.angle - angleToPlayer); if (diff > Math.PI) diff = 2*Math.PI - diff;
-       if (diff < 0.2 && distPlayer < 300) { e.speed = 2.5 * enemyDmgMult; spawnParticles(e.x, e.y, '#facc15', 1, 1); } else { e.speed = 0.8 * enemyDmgMult; }
+       if (diff < 0.2 && distPlayer < 300) { if (!e.charge) jouer('zombie_cri', { x: e.x, y: e.y, rate: 0.85 }); e.charge = true; e.speed = 2.5 * enemyDmgMult; spawnParticles(e.x, e.y, '#facc15', 1, 1); } else { e.charge = false; e.speed = 0.8 * enemyDmgMult; }
     }
     else if (e.type === 'summoner') {
        e.speed = 0.4 * enemyDmgMult; if(!e.timer) e.timer=0; e.timer++;
@@ -770,7 +843,7 @@ function update() {
     if (e.isBoss) {
       e.shootCooldown++; let bossFireRate = e.dim === 1 ? 110 : (e.dim === 2 ? 80 : 45); if (e.phase2) bossFireRate *= 0.6;
       if (e.shootCooldown > bossFireRate) {
-        e.shootCooldown = 0; playSound('boss_spawn'); let ringCount = e.dim === 1 ? 14 : (e.dim === 2 ? 18 : 24);
+        e.shootCooldown = 0; jouer('boss_tir', { x: e.x, y: e.y }); let ringCount = e.dim === 1 ? 14 : (e.dim === 2 ? 18 : 24);
         let bulColor = e.phase2 ? '#ef4444' : (e.dim === 1 ? '#e879f9' : (e.dim === 2 ? '#22d3ee' : '#facc15'));
         for (let r = 0; r < ringCount; r++) { let ra = (r * Math.PI * 2) / ringCount + (e.walkCycle * 0.2); enemyBullets.push({ x: e.x, y: e.y, dx: Math.cos(ra) * (3 + e.dim), dy: Math.sin(ra) * (3 + e.dim), radius: 5 + e.dim, color: bulColor, history: [] }); }
       }
@@ -778,7 +851,7 @@ function update() {
     else if (e.type === 'sniper' && Math.hypot(targetX - e.x, targetY - e.y) < (350 + e.dim*50)) {
       e.shootCooldown++; let fireAngle = Math.atan2(targetY - e.y, targetX - e.x); e.angle = fireAngle; let sniperRate = e.dim === 1 ? 90 : (e.dim === 2 ? 70 : 55);
       if (e.shootCooldown > sniperRate) {
-        e.shootCooldown = 0; let sColor = e.dim === 1 ? '#fb923c' : (e.dim === 2 ? '#38bdf8' : '#facc15');
+        e.shootCooldown = 0; jouer('crachat', { x: e.x, y: e.y }); let sColor = e.dim === 1 ? '#fb923c' : (e.dim === 2 ? '#38bdf8' : '#facc15');
         enemyBullets.push({ x: e.x, y: e.y, dx: Math.cos(fireAngle) * (4 + e.dim), dy: Math.sin(fireAngle) * (4 + e.dim), radius: 4 + (e.dim===3?2:0), color: sColor, history: [] });
       }
     }
@@ -799,11 +872,11 @@ function update() {
 
     if (e.state !== 'burrowed' && distPlayer < player.radius + e.radius && !player.isDashing && player.shieldTimer <= 0) {
         let baseDmg = e.isBoss ? 1.5 : (e.type === 'tank' ? 0.8 : 0.5);
-        player.hp -= baseDmg * enemyDmgMult; playSound('hit'); triggerShake(6, 10); spawnParticles(player.x, player.y, '#ef4444', 8, 4);
+        player.hp -= baseDmg * enemyDmgMult; jouer('blesse'); triggerShake(6, 10); spawnParticles(player.x, player.y, '#ef4444', 8, 4);
         if (player.hp <= 0) { if(gameState==='admin_sandbox') player.hp = getPlayerMaxHp(); else endGame(false); }
     }
     if (e.state !== 'burrowed' && checkRectCollision({ x: e.x, y: e.y, radius: e.radius }, baseCentral)) {
-        baseCentral.hp -= (e.isBoss ? 0.8 : (e.type === 'tank' ? 0.5 : 0.2)) * enemyDmgMult; playSound('hit'); triggerShake(4, 6); spawnParticles(e.x, e.y, '#0284c7', 4, 3);
+        baseCentral.hp -= (e.isBoss ? 0.8 : (e.type === 'tank' ? 0.5 : 0.2)) * enemyDmgMult; jouer('base', { x: e.x, y: e.y }); triggerShake(4, 6); spawnParticles(e.x, e.y, '#0284c7', 4, 3);
         if (baseCentral.hp <= 0) { if(gameState==='admin_sandbox') baseCentral.hp = baseCentral.maxHp; else endGame(false); }
     }
 
@@ -812,7 +885,7 @@ function update() {
       if (e.state === 'burrowed') continue;
       if (Math.hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
         runStats.hits++; let isCrit = Math.random() < 0.15; let finalDmg = isCrit ? b.damage * 2 : b.damage; if(isCrit) runStats.crits++;
-        e.hp -= finalDmg; addFloatingText(e.x, e.y, finalDmg.toFixed(0) + (isCrit?'!':''), isCrit ? '#facc15' : '#FFF', isCrit);
+        e.hp -= finalDmg; jouer(isCrit ? 'critique' : 'impact', { x: e.x, y: e.y }); addFloatingText(e.x, e.y, finalDmg.toFixed(0) + (isCrit?'!':''), isCrit ? '#facc15' : '#FFF', isCrit);
         spawnParticles(b.x, b.y, e.dim === 2 ? '#c084fc' : (e.dim===3?'#facc15':'#f87171'), 5, 4); e.hitFlash = 5; if (!e.isBoss) pushEnemy(e, b.dx * 5 / e.radius, b.dy * 5 / e.radius);
         if (b.pierceLeft > 0) { b.pierceLeft--; if (!b.hitList) b.hitList = []; b.hitList.push(e.id); }
         else { bullets.splice(j, 1); }
@@ -911,7 +984,7 @@ function lavaDamage() {
   if ((player.burn || 0) > 0) {
     let on = player.burn === 90; player.burn--; player.hp -= on ? 0.45 : 0.12;
     if (frameCount % 3 === 0) spawnParticles(player.x + (Math.random() - 0.5) * 14, player.y + (Math.random() - 0.5) * 14, Math.random() < 0.5 ? '#f97316' : '#fde047', 1, 2);
-    if (frameCount % 24 === 0) { playSound('hit'); addFloatingText(player.x, player.y - 20, 'Brûlure', '#fb923c'); }
+    if (frameCount % 24 === 0) { jouer('brulure'); addFloatingText(player.x, player.y - 20, 'Brûlure', '#fb923c'); }
     if (player.hp <= 0) endGame(false);
   }
 }
@@ -1147,18 +1220,18 @@ function renderUI() {
   if (!show) return;
   // le badge du compte Vortex Games vit dans le lobby : il tourne avec lui sur téléphone et ne gêne pas en jeu
   let acc = document.getElementById('tim-acc'); if (acc && acc.parentNode !== uiRoot) uiRoot.appendChild(acc);
-  let key = [uiTab, player.color, money, totalXP, startDim, difficulty, soundOn, JSON.stringify(upgrades)].join('|'); if (key === uiKey) return; uiKey = key;
+  let key = [uiTab, player.color, money, totalXP, startDim, difficulty, soundOn, musicOn, JSON.stringify(upgrades)].join('|'); if (key === uiKey) return; uiKey = key;
   let L = getLevelInfo(), max = L.level >= MAX_LEVEL;
   $u('uLvl').textContent = 'Niveau ' + L.level; $u('uXp').textContent = max ? 'maximum' : `${nf(L.currentXP)} / ${nf(L.requiredXP)}`; $u('uXpBar').style.width = (max ? 100 : L.currentXP / L.requiredXP * 100) + '%';
-  $u('uCash').textContent = nf(money); $u('uSound').textContent = soundOn ? 'Son activé' : 'Son coupé';
+  $u('uCash').textContent = nf(money); $u('uSound').textContent = soundOn ? 'Son activé' : 'Son coupé'; $u('uMusic').textContent = musicOn ? 'Musique activée' : 'Musique coupée';
   let a = document.activeElement, keep = a && uiView.contains(a) ? Object.entries(a.dataset)[0] : null; // garde le focus clavier après le rendu
   uiView.innerHTML = uiTab === 'shop' ? viewShop() : (uiTab === 'zones' ? viewZones() : viewPlay());
   if (keep) { let n = uiView.querySelector(`[data-${keep[0]}="${keep[1]}"]`); if (n) n.focus({ preventScroll: true }); }
   uiRoot.querySelectorAll('.lb-nav button').forEach(b => b.dataset.tab === uiTab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
 function buyUpgrade(key) {
-  let it = lobbyItems().find(i => i.key === key); if (!it || money < it.cost || upgrades[key] >= it.max) return;
-  money -= it.cost; upgrades[key]++; playSound('powerup'); try { localStorage.setItem('survivalMoney', money); localStorage.setItem(UPKEYS[key], upgrades[key]); } catch (e) {}
+  let it = lobbyItems().find(i => i.key === key); if (!it || money < it.cost || upgrades[key] >= it.max) { jouer('refus'); return; }
+  money -= it.cost; upgrades[key]++; jouer('achat'); try { localStorage.setItem('survivalMoney', money); localStorage.setItem(UPKEYS[key], upgrades[key]); } catch (e) {}
 }
 // ===== ÉCRANS PAR-DESSUS LE JEU (pause, récompense, fin) =====
 const uiLobby = uiRoot.querySelector('.lb'), uiOver = $u('uOver');
@@ -1166,20 +1239,22 @@ let overKey = '';
 const statList = l => `<dl class="ov-stats">${l.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 function viewOver() {
   let z = DIMS[currentDimension - 1], stats = [['Zombies tués', nf(runStats.kills)], ['Précision', (runStats.shots ? Math.min(100, Math.round(runStats.hits / runStats.shots * 100)) : 0) + ' %'], ['Coups critiques', nf(runStats.crits)]];
-  if (gameState === 'paused') return `<h1>Pause</h1>${z ? `<p>${z.n}, vague ${currentWave} sur ${maxWaves}</p>${statList([['Score', nf(score)], ...stats])}` : '<p>Mode admin</p>'}<div class="ov-row"><button type="button" class="ov-main" data-ov="resume">Reprendre</button><button type="button" data-ov="sound">${soundOn ? 'Couper le son' : 'Remettre le son'}</button><button type="button" data-ov="lobby">Quitter la partie</button></div>`;
+  if (gameState === 'paused') return `<h1>Pause</h1>${z ? `<p>${z.n}, vague ${currentWave} sur ${maxWaves}</p>${statList([['Score', nf(score)], ...stats])}` : '<p>Mode admin</p>'}<div class="ov-row"><button type="button" class="ov-main" data-ov="resume">Reprendre</button><button type="button" data-ov="sound">${soundOn ? 'Couper le son' : 'Remettre le son'}</button><button type="button" data-ov="music">${musicOn ? 'Couper la musique' : 'Remettre la musique'}</button><button type="button" data-ov="lobby">Quitter la partie</button></div>`;
   if (gameState === 'reward') return `<h1>Vague ${currentWave} tenue</h1><p>Choisissez un renfort pour la suivante.</p><div class="ov-cards">${currentRewards.map((r, i) => `<button type="button" data-reward="${i}"><span class="n">${i + 1}</span><strong>${r.name}</strong><span>${r.desc}</span>${r.max ? `<span class="pips">${Array.from({ length: r.max }, (_, k) => `<i class="${k < r.lvl ? 'on' : ''}"></i>`).join('')}</span>` : ''}</button>`).join('')}</div>`;
   let win = gameState === 'victory';
   return `<h1>${win ? 'Zone nettoyée' : (baseCentral.hp <= 0 ? 'La base est tombée' : 'Vous êtes mort')}</h1><p>${z.n}, vague ${currentWave} sur ${maxWaves}, ${diff().n.toLowerCase()}</p><div class="ov-gain"><b>+${nf(runGain())}</b> crédits et expérience</div>${statList([['Score', nf(score)], ...stats])}<div class="ov-row"><button type="button" class="ov-main" data-ov="again">Rejouer</button><button type="button" data-ov="lobby">Retour au lobby</button></div>`;
 }
 function renderOver() {
-  let on = ['paused', 'reward', 'gameover', 'victory'].includes(gameState), key = on ? [gameState, currentWave, soundOn, currentRewards.map(r => r.id)].join('|') : '';
+  let on = ['paused', 'reward', 'gameover', 'victory'].includes(gameState), key = on ? [gameState, currentWave, soundOn, musicOn, currentRewards.map(r => r.id)].join('|') : '';
   if (key === overKey) return; overKey = key; uiOver.hidden = !on; uiOver.className = 'ov ' + gameState; if (on) uiOver.innerHTML = `<div class="ov-in">${viewOver()}</div>`;
 }
 uiOver.addEventListener('click', e => {
   let b = e.target.closest('button'); if (!b) return; let d = b.dataset; if ((gameState === 'gameover' || gameState === 'victory') && Date.now() - endGameTime < 500) return;
+  if (d.ov) jouer(d.ov === 'again' ? 'jouer' : 'clic');
   if (d.reward) pickReward(+d.reward);
   else if (d.ov === 'resume') gameState = currentDimension === 4 ? 'admin_sandbox' : 'playing';
-  else if (d.ov === 'sound') soundOn = !soundOn;
+  else if (d.ov === 'sound') basculeSon();
+  else if (d.ov === 'music') basculeSon(1);
   else if (d.ov === 'lobby') { gameState = 'lobby'; uiTab = 'play'; }
   else if (d.ov === 'again') launchGame();
 });
@@ -1195,7 +1270,9 @@ uiRoot.addEventListener('click', e => {
   else if (d.zone) { startDim = +d.zone; uiTab = 'play'; }
   else if (d.buy) buyUpgrade(d.buy);
   else if ('go' in d) launchGame();
-  else if (b.id === 'uSound') soundOn = !soundOn;
+  else if (b.id === 'uSound') basculeSon();
+  else if (b.id === 'uMusic') basculeSon(1);
+  if (!d.buy) jouer('go' in d ? 'jouer' : (d.class || d.diff || d.zone ? 'choix' : 'clic'));
 });
 
 function lobbyItems() {
@@ -1214,12 +1291,12 @@ const ABILITIES = {
 let firing = false;
 function resetWeapons() { player.ammo = { pistol: WEAPONS.pistol.mag, shotgun: WEAPONS.shotgun.mag, rocket: WEAPONS.rocket.mag }; player.reload = 0; player.fireCd = 0; player.adren = 0; player.abilityCd = 0; player.muzzle = 0; firing = false; }
 resetWeapons();
-function setWeapon(id) { if (!ownedWeapons().includes(id) || id === player.currentWeapon) return; player.currentWeapon = id; player.reload = 0; if (player.ammo[id] <= 0) startReload(); }
-function startReload() { let w = player.currentWeapon; if (player.reload > 0 || player.ammo[w] >= WEAPONS[w].mag) return; player.reload = WEAPONS[w].reload; }
+function setWeapon(id) { if (!ownedWeapons().includes(id) || id === player.currentWeapon) return; player.currentWeapon = id; player.reload = 0; stopRecharge(); jouer('change_arme'); if (player.ammo[id] <= 0) startReload(); }
+function startReload() { let w = player.currentWeapon; if (player.reload > 0 || player.ammo[w] >= WEAPONS[w].mag) return; player.reload = WEAPONS[w].reload; stopRecharge(); son.recharge = jouer('recharge_' + ({ shotgun: 'pompe', rocket: 'roquette' }[w] || 'carabine'), { dans: player.ammo[w] <= 0 ? 0.16 : 0 }); }
 function tryFire() {
   let id = player.currentWeapon, w = WEAPONS[id]; if (player.reload > 0 || player.fireCd > 0) return;
   if (player.ammo[id] <= 0) { startReload(); return; }
-  shoot(); player.ammo[id]--; player.muzzle = 3; player.fireCd = w.rate * (player.adren > 0 ? 0.5 : 1); if (player.ammo[id] <= 0) startReload();
+  shoot(); player.ammo[id]--; player.muzzle = 3; player.fireCd = w.rate * (player.adren > 0 ? 0.5 : 1); if (player.ammo[id] <= 0) { jouer('vide', { dans: 0.07 }); startReload(); }
 }
 function updateWeapons() {
   if (player.fireCd > 0) player.fireCd--; if (player.muzzle > 0) player.muzzle--; if (player.adren > 0) player.adren--; if (player.abilityCd > 0) player.abilityCd--;
@@ -1228,8 +1305,8 @@ function updateWeapons() {
   for (let c of corpses) c.t++;
 }
 function useAbility() {
-  if (gameState !== 'playing' || player.abilityCd > 0) return; player.abilityCd = ABILITIES[player.color].cd; playSound('powerup');
-  if (player.color === '#4ade80') { player.adren = 240; player.reload = 0; player.ammo[player.currentWeapon] = WEAPONS[player.currentWeapon].mag; }
+  if (gameState !== 'playing' || player.abilityCd > 0) return; player.abilityCd = ABILITIES[player.color].cd; jouer({ '#4ade80': 'adrenaline', '#f87171': 'onde' }[player.color] || 'pose_tourelle');
+  if (player.color === '#4ade80') { player.adren = 240; player.reload = 0; stopRecharge(); player.ammo[player.currentWeapon] = WEAPONS[player.currentWeapon].mag; }
   else if (player.color === '#22d3ee') turrets.push({ x: player.x, y: player.y, range: 190, shootCooldown: 0, level: 2, life: 720 });
   else {
     const R = 190; triggerShake(14, 18); fxList.push({ x: player.x, y: player.y, r: R, t: 0, ring: true }); enemyBullets = enemyBullets.filter(b => b.isFriendly || Math.hypot(b.x - player.x, b.y - player.y) > R);
@@ -1293,7 +1370,7 @@ function drawBase() {
 
 // ---------- Cadavres et taches ----------
 let corpses = [];
-function addCorpse(e) { corpses.push({ n: enemySprite(e), x: e.x, y: e.y, s: enemySize(e), a: (e.va == null ? e.angle || 0 : e.va) + (Math.random() - 0.5), t: 0, dim: e.dim, id: e.id }); if (corpses.length > 45) corpses.shift(); }
+function addCorpse(e) { if (e.isBoss) jouer('boss_cri', { rate: 0.8 }); else if (e.type === 'flyer') jouer('zombie_cri', { x: e.x, y: e.y, rate: 1.3 }); else jouer('zombie_mort', { x: e.x, y: e.y, rate: e.type === 'tank' ? 0.78 : (e.type === 'sprinter' ? 1.18 : 1) }); corpses.push({ n: enemySprite(e), x: e.x, y: e.y, s: enemySize(e), a: (e.va == null ? e.angle || 0 : e.va) + (Math.random() - 0.5), t: 0, dim: e.dim, id: e.id }); if (corpses.length > 45) corpses.shift(); }
 function drawCorpses() {
   for (let c of corpses) {
     let f = Math.min(1, (1500 - c.t) / 300); if (f <= 0) continue; let rnd = seededRand(c.id * 31), mech = c.n === 'z_drone' || c.n === 'b_cyber', grow = Math.min(1, c.t / 25);
@@ -1464,7 +1541,7 @@ function loop(now) {
     renderUI(); let steps = 0;
     while (frameAccumulator >= STEP_MS * 0.9 && steps < 4) { update(); frameAccumulator -= STEP_MS; steps++; }
     if (steps === 4) frameAccumulator = 0;
-    draw();
+    draw(); majSon();
   } catch(error) {
     console.error(error);
     if (ctx) {
