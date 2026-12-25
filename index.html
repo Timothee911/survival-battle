@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<script src="https://timothee911.github.io/Vortex-Games/tim-account.js?v=3" data-game="survival-battle" data-keys="survivalMoney,survivalXP,playerColor,maxDim,upSpeed,upHp,upBaseHp,upDamage,upShotgunLevel,upRocketLevel" data-pos="br"></script>
+<script src="https://timothee911.github.io/Vortex-Games/tim-account.js?v=3" data-game="survival-battle" data-keys="survivalMoney,survivalXP,playerColor,maxDim,upSpeed,upHp,upBaseHp,upDamage,upShotgunLevel,upRocketLevel,survivalEnCours,sbDifficulty,sbSon,sbMusique" data-pos="br"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
@@ -204,6 +204,9 @@ const UPKEYS = { speed: 'upSpeed', hp: 'upHp', baseHP: 'upBaseHp', damage: 'upDa
 try {
   money = parseInt(localStorage.getItem('survivalMoney')) || 0;
   totalXP = parseInt(localStorage.getItem('survivalXP')) || 0;
+  const reste = parseInt(localStorage.getItem('survivalEnCours')) || 0; // gains d'une partie fermée avant la fin
+  if (reste > 0) { money += reste; totalXP += reste; localStorage.setItem('survivalMoney', money); localStorage.setItem('survivalXP', totalXP); }
+  if (localStorage.getItem('survivalEnCours') !== null) localStorage.removeItem('survivalEnCours');
   let rawColor = localStorage.getItem('playerColor'); if (rawColor) savedColor = rawColor;
   for (let k in UPKEYS) upgrades[k] = parseInt(localStorage.getItem(UPKEYS[k])) || 0;
 } catch(e) {}
@@ -534,6 +537,14 @@ function spawnAdminEnemy(x, y, tool) {
     enemies.push({ id: ++enemyIdCounter, x:x, y:y, radius:r, speed:eS, hp:eH, maxHp:eH, type:t, shootCooldown:0, angle:0, walkCycle:0, dim:d, state:'normal', timer:0, isBoss:b, phase2:false });
     if (b) activeBoss = enemies[enemies.length-1];
 }
+
+// Partie en cours : si la page se ferme, les gains sont notés dans la sauvegarde et comptés à la prochaine ouverture. Si on revient, la note est effacée et la partie continue.
+function enPartie() { return currentDimension !== 4 && (gameState === 'playing' || gameState === 'paused' || gameState === 'reward'); }
+function noterPartie() { try { if (enPartie() && runGain() > 0) localStorage.setItem('survivalEnCours', runGain()); } catch (e) {} }
+function effacerNote() { try { if (localStorage.getItem('survivalEnCours') !== null) localStorage.removeItem('survivalEnCours'); } catch (e) {} }
+addEventListener('pagehide', noterPartie);
+addEventListener('pageshow', e => { if (e.persisted) effacerNote(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) noterPartie(); else effacerNote(); });
 
 function endGame(isV) {
   if(gameState==='admin_sandbox') { player.hp=999999; baseCentral.hp=999999; return; }
@@ -1262,7 +1273,7 @@ uiOver.addEventListener('click', e => {
   else if (d.ov === 'resume') gameState = currentDimension === 4 ? 'admin_sandbox' : 'playing';
   else if (d.ov === 'sound') basculeSon();
   else if (d.ov === 'music') basculeSon(1);
-  else if (d.ov === 'lobby') { gameState = 'lobby'; uiTab = 'play'; }
+  else if (d.ov === 'lobby') { if (enPartie()) { money += runGain(); totalXP += runGain(); try { localStorage.setItem('survivalMoney', money); localStorage.setItem('survivalXP', totalXP); } catch (err) {} } gameState = 'lobby'; uiTab = 'play'; }
   else if (d.ov === 'again') launchGame();
 });
 function launchGame() {
