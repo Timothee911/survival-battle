@@ -92,7 +92,7 @@
 
   .lb-foot { display: flex; align-items: center; gap: 26px; height: 56px; color: var(--brume); padding-right: 170px; white-space: nowrap; overflow: hidden; }
   .lb-foot button { font-weight: 600; color: var(--os); padding: 8px 0; }
-  /* badge du compte Chenzen Games : toujours en bas à droite, dans le pied de page */
+  /* badge du compte Night Ghost Games : toujours en bas à droite, dans le pied de page */
   #ui:not(.in-lobby) #tim-acc { display: none; }
   #ui #tim-acc { position: absolute !important; top: auto !important; left: auto !important; bottom: 10px !important; right: clamp(18px, 3.4cqw, 56px) !important; }
   #ui #tim-acc .p { top: auto !important; left: auto !important; right: 0 !important; bottom: 44px !important; max-height: calc(100cqh - 70px); }
@@ -1234,7 +1234,7 @@ function renderUI() {
   let show = gameState === 'lobby'; if (uiLobby.hidden === show) { uiLobby.hidden = !show; uiKey = ''; }
   renderOver(); uiRoot.hidden = !show && uiOver.hidden; uiRoot.classList.toggle('in-lobby', show);
   if (!show) return;
-  // le badge du compte Chenzen Games vit dans le lobby : il tourne avec lui sur téléphone et ne gêne pas en jeu
+  // le badge du compte Night Ghost Games vit dans le lobby : il tourne avec lui sur téléphone et ne gêne pas en jeu
   let acc = document.getElementById('tim-acc'); if (acc && acc.parentNode !== uiRoot) uiRoot.appendChild(acc);
   let key = [uiTab, player.color, money, totalXP, startDim, difficulty, soundOn, musicOn, canvas.style.width, canvas.style.height, JSON.stringify(upgrades)].join('|'); if (key === uiKey) return; uiKey = key;
   let L = getLevelInfo(), max = L.level >= MAX_LEVEL;
